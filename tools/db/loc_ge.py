@@ -10,7 +10,7 @@ GE 標籤的寫法展開、清單欄判定），本檔只加位置圖特有的�
 == 文件集 ==
   GE 對照表（paths.GE_TAGS）每個條目 spec[].f 的 location 欄（build_card_aux.ge_ld_listed：'HT0-1-GZD01-M0166' → 'GZD01-M0166'；
   GE 圖號 307T1798 這種原樣）＝**這份圖被 GE 清單點名為某些元件的位置圖**。全部點名過的文件號就是文件集
-  （ELECTRICAL ELEMENTARY 接線圖不收：接線圖上的編號是端子與電纜，不是元件的位置）。另加 EXTRA_DOCS 明列的 6 份
+  （ELECTRICAL ELEMENTARY 接線圖不收：接線圖上的編號是端子與電纜，不是元件的位置）。另加 EXTRA_DOCS 明列的 6 份、EXTRA_FILES 明列的檔案（檔名沒有文件號的圖）
   （普查逐份看圖確認有元件引線、上面的條目沒有任何位置圖；不用標題正規式自動擴大）。
   每個文件號 → 文件庫裡檔名以它開頭的 PDF：排除副本／舊版／彙編／設備 dossier 夾（pid_lib.copy_flags 的 old／copy_path／collection／
   dossier；全被排除時才退用），取最高版次（pid_lib.rev_rank：數字版 > 字母版），同版取檔名不像重複下載、路徑短的。GE 圖號（307T1798）
@@ -143,6 +143,13 @@ EXTRA_DOCS = {
     'EGJ01-D0016': 'PGA 可攜式氣體分析儀外型圖：p3 的 U-2995A、PCV-2995、HV-2995A～C',
     'EGJ01-D0011': '發電機機械外型圖：p5 的 DT-GGK-75／76',
 }
+# 檔名沒有 HT 文號、也沒有 GE 圖號的位置圖（文件庫正本叫 noKKS_…）：resolve_docs 靠檔名認不到，這裡**明列檔案**（pat 比文件庫相對路徑，
+# 必須剛好對到一份，否則不用並印出來）。同 EXTRA_DOCS 的規矩：逐份看圖確認有元件引線才列。doc＝卡上顯示的圖號。
+EXTRA_FILES = {
+    '137T7580': {'pat': r'^01_GT [^/]+/04_[^/]+/noKKS_PIPING ARR, COOLING & SEALING_rev([A-Z0-9]+)\.pdf$', 'scope': 'G',
+                 'title': 'PIPING ARR, COOLING & SEALING（COOLING AND SEALING AIR AM20 ARRANGEMENT，MLI 0909）',
+                 'note': 'AM20 左側抽氣模組配置圖：p1 的 VA2-1（MLI 1022）引線指著壓氣機排放閥本體（2026-12-13 看圖）'},
+}
 _LOOK = str.maketrans({'I': '1', 'L': '1', 'O': '0', 'Q': '0'})
 _TAIL_RE = re.compile(r'^[A-Z0-9]{1,4}$')
 
@@ -186,6 +193,15 @@ def resolve_docs(lib, wanted, log):
         out[no] = {'doc': doc or dn[0].upper(), 'rel': rel, 'size': size, 'mtime': mtime, 'rev': rev or '', 'title': title, 'extra': 1 if no in EXTRA_DOCS else 0,
                    'scope': doc_scope(dn[3].upper()), 'alts': len(cs) - 1,
                    'fallback_copy': 1 if all(set(L.copy_flags(c[0])) & set(SKIP_FLAGS) for c in cs) else 0}
+    for no, x in sorted(EXTRA_FILES.items()):
+        hit = [(rel, size, mtime, re.match(x['pat'], rel)) for rel, size, mtime in lib if re.match(x['pat'], rel)]
+        if len(hit) != 1:
+            out[no] = {'why': '明列的檔案（EXTRA_FILES）在文件庫對到 %d 份，不用' % len(hit)}
+            log('!! 位置圖：%s 明列的檔案對到 %d 份，不用' % (no, len(hit)))
+            continue
+        rel, size, mtime, m = hit[0]
+        out[no] = {'doc': no, 'rel': rel, 'size': size, 'mtime': mtime, 'rev': m.group(1) if m.groups() else '', 'title': x['title'], 'extra': 1,
+                   'scope': x['scope'], 'alts': 0, 'fallback_copy': 0}
     return out
 
 
@@ -799,7 +815,7 @@ def build(a, log):
     with open(a.ge_tags, encoding='utf-8') as f:
         raw = {'%s|%s' % (e.get('system') or '', e['tag']): e for e in json.load(f)['entries']}
     listed = {k: ge_ld_listed(raw[k]) for k in ents if raw.get(k)}
-    wanted = {no for v in listed.values() for no in v} | set(EXTRA_DOCS)
+    wanted = {no for v in listed.values() for no in v} | set(EXTRA_DOCS) | set(EXTRA_FILES)
     look = defaultdict(set)
     for k, e in ents.items():
         if e['scope']:
