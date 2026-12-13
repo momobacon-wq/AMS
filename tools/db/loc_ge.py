@@ -145,8 +145,10 @@ EXTRA_DOCS = {
 }
 # 檔名沒有 HT 文號、也沒有 GE 圖號的位置圖（文件庫正本叫 noKKS_…）：resolve_docs 靠檔名認不到，這裡**明列檔案**（pat 比文件庫相對路徑，
 # 必須剛好對到一份，否則不用並印出來）。同 EXTRA_DOCS 的規矩：逐份看圖確認有元件引線才列。doc＝卡上顯示的圖號。
+# body＝1：看圖確認引線指的是閥連同致動器整體（附件就裝在上面）→ 裝在閥上的子件（定位器、電磁閥、極限開關）可以在這張圖借主設備的框，
+# 不必是子件自己被清單點名的圖（2026-12-13 使用者同意；只對明列 body 的圖放寬，其餘借位置規則不變）。
 EXTRA_FILES = {
-    '137T7580': {'pat': r'^01_GT [^/]+/04_[^/]+/noKKS_PIPING ARR, COOLING & SEALING_rev([A-Z0-9]+)\.pdf$', 'scope': 'G',
+    '137T7580': {'pat': r'^01_GT [^/]+/04_[^/]+/noKKS_PIPING ARR, COOLING & SEALING_rev([A-Z0-9]+)\.pdf$', 'scope': 'G', 'body': 1,
                  'title': 'PIPING ARR, COOLING & SEALING（COOLING AND SEALING AIR AM20 ARRANGEMENT，MLI 0909）',
                  'note': 'AM20 左側抽氣模組配置圖：p1 的 VA2-1（MLI 1022）引線指著壓氣機排放閥本體（2026-12-13 看圖）'},
 }
@@ -201,7 +203,7 @@ def resolve_docs(lib, wanted, log):
             continue
         rel, size, mtime, m = hit[0]
         out[no] = {'doc': no, 'rel': rel, 'size': size, 'mtime': mtime, 'rev': m.group(1) if m.groups() else '', 'title': x['title'], 'extra': 1,
-                   'scope': x['scope'], 'alts': 0, 'fallback_copy': 0}
+                   'scope': x['scope'], 'alts': 0, 'fallback_copy': 0, 'body_ok': 1 if x.get('body') else 0}
     return out
 
 
@@ -917,6 +919,8 @@ def build(a, log):
             y = tag_key.get((e['scope'], ge_cmp(m.group(1))))
             if y and y != k and not kk.get(y):
                 out.append((y, 'body'))
+            elif y and y != k and (y, 'body') not in out:
+                out.append((y, 'body-name'))      # 閥自己有 KKS、附件的 KKS 另編（90VA2-1＝MBH01QN403A，閥 VA2-1＝MBH01QN202）：只在明列 body 的圖上借
         return list(dict.fromkeys(out))
     own_callout = {k for k, rs in rec.items() if any(not r['note'] for r in rs)}
     remote = {k: True for k, e in raw.items() if any(re.search(r'\bREMOTE|\bINSIDE\b', str(v), re.I) for b in e.get('spec') or [] for _f, v in b.get('f') or [])}
@@ -934,8 +938,10 @@ def build(a, log):
                 continue
             mine_sheet = bool(set(pages_info[sk]['nos']) & nos)
             for y, form in ds:
-                if form == 'body' and not mine_sheet:
+                body_ok = pages_info[sk]['doc'].get('body_ok')
+                if (form == 'body' and not (mine_sheet or body_ok)) or (form == 'body-name' and not body_ok):
                     continue
+                form = 'body' if form == 'body-name' else form
                 for r in per.get(y, []):
                     if r['via'] == 'ge' and not r['note'] and r['form'] not in ('body', 'alias'):
                         rec[k].append(dict(r, key=k, form=form, via='kks', shared=[ents[y]['tag']], listed=1 if mine_sheet else 0))
